@@ -1,5 +1,6 @@
 #!/bin/sh
 # Обновляет установленную систему и ставит плагины.
+# Переменные с префиксом IMAGE_: имя PLUGINS занято, pkg читает его из окружения как свою настройку.
 # Плагины требуют последней версии пакета opnsense, поэтому без обновления их поставить нельзя.
 set -eu
 
@@ -16,20 +17,20 @@ retry() {
 
 step "Установлено: $(opnsense-version)"
 
-if [ "${UPDATE}" = "true" ]; then
+if [ "${IMAGE_UPDATE}" = "true" ]; then
 	step "Обновление пакетов"
 	retry opnsense-update -pt opnsense
-elif [ -n "${PLUGINS}" ]; then
+elif [ -n "${IMAGE_PLUGINS}" ]; then
 	echo "Плагины можно поставить только вместе с обновлением" >&2
 	exit 1
 fi
 
-for plugin in ${PLUGINS}; do
+for plugin in ${IMAGE_PLUGINS}; do
 	step "Плагин ${plugin}"
 	retry pkg install -y "${plugin}"
 done
 
-if [ "${UPDATE}" = "true" ]; then
+if [ "${IMAGE_UPDATE}" = "true" ]; then
 	step "Обновление ядра и базовой системы"
 	if opnsense-update -bk -c; then
 		retry opnsense-update -bk

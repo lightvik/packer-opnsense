@@ -4,12 +4,12 @@ set -eu
 
 fail() { echo "Проверка не пройдена: $*" >&2; exit 1; }
 
-if [ "${UPDATE}" = "true" ]; then
+if [ "${IMAGE_UPDATE}" = "true" ]; then
 	! opnsense-update -bk -c || fail "ядро или базовая система не обновлены"
 	[ "$(pkg query %v opnsense)" = "$(pkg rquery %v opnsense)" ] || fail "пакет opnsense не последней версии"
 fi
 
-for plugin in ${PLUGINS}; do
+for plugin in ${IMAGE_PLUGINS}; do
 	pkg info -e "${plugin}" || fail "нет плагина ${plugin}"
 done
 

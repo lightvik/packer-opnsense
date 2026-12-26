@@ -85,7 +85,7 @@ build {
   provisioner "shell" {
     execute_command   = local.execute_command
     script            = "${path.root}/scripts/update.sh"
-    environment_vars  = ["UPDATE=${var.update}", "PLUGINS=${join(" ", var.plugins)}"]
+    environment_vars  = ["IMAGE_UPDATE=${var.update}", "IMAGE_PLUGINS=${join(" ", var.plugins)}"]
     pause_before      = "15s"
     expect_disconnect = true
   }
@@ -93,7 +93,7 @@ build {
   provisioner "shell" {
     execute_command  = local.execute_command
     script           = "${path.root}/scripts/verify.sh"
-    environment_vars = ["UPDATE=${var.update}", "PLUGINS=${join(" ", var.plugins)}"]
+    environment_vars = ["IMAGE_UPDATE=${var.update}", "IMAGE_PLUGINS=${join(" ", var.plugins)}"]
     pause_before     = "15s"
   }
 }

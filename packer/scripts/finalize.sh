@@ -15,8 +15,13 @@ rm -f /tmp/config.xml /tmp/config.cache
 /usr/local/opnsense/mvc/script/run_migrations.php
 
 step "Проверка моделями OPNsense"
-/usr/local/opnsense/mvc/script/run_validations.php | tee /tmp/validations.log
-if grep -q . /tmp/validations.log; then
+# Имена вида __lan_network OPNsense создаёт сама, и сама же считает недопустимыми.
+# Такие сообщения есть у любой конфигурации с алиасами.
+/usr/local/opnsense/mvc/script/run_validations.php > /tmp/validations.all
+grep -vE '^OPNsense\\Firewall\\Alias\.aliases\.alias\.__[a-z0-9_]+_network\.name => ' \
+	/tmp/validations.all > /tmp/validations.log || true
+if [ -s /tmp/validations.log ]; then
+	cat /tmp/validations.log
 	echo "Конфигурация не прошла проверку" >&2
 	exit 1
 fi
@@ -29,7 +34,7 @@ done
 step "Очистка"
 pkg clean -ayq
 rm -rf /conf/backup /conf/sshd /root/.ssh /root/.history /root/.cache
-rm -f /var/db/dhclient.leases.* /var/db/dhcp6c_duid /tmp/validations.log
+rm -f /var/db/dhclient.leases.* /var/db/dhcp6c_duid /tmp/validations.*
 find /var/log -type f -delete
 sync
 zpool trim -w zroot
