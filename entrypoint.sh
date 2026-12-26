@@ -1,92 +1,131 @@
 #!/bin/bash
 set -euo pipefail
 
-# ── helpers ──────────────────────────────────────────────────────────────────
+TEMPLATES="${TEMPLATES:-/opt/packer-opnsense}"
 
 log()  { echo "[packer-opnsense] $*"; }
 die()  { echo "[packer-opnsense] ERROR: $*" >&2; exit 1; }
 step() { echo; echo "==> $*"; }
 
 usage() {
-  echo "Usage: $(basename "$0") <bios|uefi>" >&2
+  cat >&2 <<'EOF'
+Использование: <bios|uefi> [config.xml ...]
+
+Для каждого <имя>.xml создаётся output/<имя>.qcow2.
+Без списка файлов config.xml превращается в output/opnsense.qcow2.
+
+Переменные окружения:
+  PLUGINS      плагины через пробел, например "os-qemu-guest-agent os-bind"
+  UPDATE       true (по умолчанию) или false: обновить OPNsense во время сборки
+  ISO          установочный ISO (по умолчанию самый новый OPNsense-*-dvd-amd64.iso)
+  ISO_SHA256   контрольная сумма ISO
+  DISK_SIZE    размер диска, по умолчанию 40G
+  SWAP_SIZE    раздел подкачки, по умолчанию 8g
+  REUSE_BASE   true: взять готовый базовый образ из прошлой сборки
+EOF
   exit 1
 }
 
-clean_output() {
-  local hcl="$1"
-  local output_dir
-  output_dir=$(grep -oP 'output_directory\s*=\s*"\K[^"]+' "$hcl" | head -1)
-  output_dir="${output_dir:-output}"
-
-  if [[ -d "$output_dir" ]]; then
-    step "Удаление предыдущей директории сборки: $output_dir"
-    rm -rf "$output_dir"
-  fi
-}
-
+# Packer по Ctrl+C ждёт штатного выключения ВМ, поэтому завершаем его вместе с QEMU сами
 run_packer() {
-  local hcl="$1"
-  packer build "$hcl" &
-  local pid=$!
-  # При Ctrl+C packer ждёт graceful shutdown QEMU (до shutdown_timeout).
-  # Убиваем packer и все его дочерние процессы (QEMU) принудительно.
-  trap 'pkill -KILL -P $pid 2>/dev/null; kill -KILL $pid 2>/dev/null; exit 130' INT TERM
-  wait "$pid"
-  local rc=$?
+  packer build -color=false "$@" "$TEMPLATES" &
+  local pid=$! rc=0
+  trap 'pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null; exit 130' INT TERM
+  wait "$pid" || rc=$?
   trap - INT TERM
-  return $rc
+  return "$rc"
 }
 
-# ── validate args ─────────────────────────────────────────────────────────────
+find_iso() {
+  local found
+  found=$(find . -maxdepth 1 -name 'OPNsense-*-dvd-amd64.iso' -printf '%f\n' | sort -V | tail -1)
+  [[ -n "$found" ]] || die "ISO не найден: положите OPNsense-*-dvd-amd64.iso в рабочий каталог или задайте ISO"
+  echo "$found"
+}
 
-[[ $# -eq 1 ]] || usage
+plugins_hcl() {
+  local list="" plugin
+  for plugin in $PLUGINS; do
+    [[ "$plugin" =~ ^os-[a-z0-9-]+$ ]] || die "Недопустимое имя плагина: $plugin"
+    list+="\"$plugin\","
+  done
+  echo "[${list%,}]"
+}
 
-FIRMWARE="${1,,}"   # lowercase
+# ── аргументы ─────────────────────────────────────────────────────────────────
 
+[[ $# -ge 1 ]] || usage
+FIRMWARE="${1,,}"
 [[ "$FIRMWARE" == "bios" || "$FIRMWARE" == "uefi" ]] || usage
+shift
 
-# ── bios ──────────────────────────────────────────────────────────────────────
+PLUGINS="${PLUGINS:-}"
+UPDATE="${UPDATE:-true}"
+DISK_SIZE="${DISK_SIZE:-40G}"
+SWAP_SIZE="${SWAP_SIZE:-8g}"
+REUSE_BASE="${REUSE_BASE:-false}"
 
-run_bios() {
-  clean_output opnsense-bios.pkr.hcl
-  step "Запуск BIOS-сборки"
-  run_packer opnsense-bios.pkr.hcl
-}
+[[ "$UPDATE" == "true" || "$UPDATE" == "false" ]] || die "UPDATE: допустимо true или false"
+[[ -z "$PLUGINS" || "$UPDATE" == "true" ]] || die "PLUGINS требует UPDATE=true: OPNsense ставит плагины только на последнюю версию"
 
-# ── uefi ──────────────────────────────────────────────────────────────────────
+# Все входные данные проверяем до сборки, она долгая
+declare -A NODES=()
+if [[ $# -eq 0 ]]; then
+  [[ -f config.xml ]] || die "config.xml не найден"
+  NODES[opnsense]=config.xml
+fi
+for config in "$@"; do
+  [[ -f "$config" ]] || die "Файл не найден: $config"
+  name=$(basename "$config" .xml)
+  [[ "$name" != "$(basename "$config")" ]] || die "Ожидается файл .xml: $config"
+  [[ -z "${NODES[$name]:-}" ]] || die "Имя $name встречается дважды"
+  NODES[$name]="$config"
+done
 
-build_config_iso() {
-  local config_xml=/workspace/config.xml
-  local cfg_root=/tmp/cfg_root
-  local iso=/tmp/opnsense-config.iso
+WORK="$PWD"
+BASE_DIR="$WORK/output/base-$FIRMWARE"
+BASE_IMAGE="$BASE_DIR/opnsense.qcow2"
+PLUGINS_HCL=$(plugins_hcl)
 
-  [[ -f "$config_xml" ]] || die "config.xml не найден: $config_xml"
+COMMON_VARS=(-var "firmware=$FIRMWARE" -var "disk_size=$DISK_SIZE")
 
-  step "Создание config ISO"
-  log "Источник: $config_xml"
+log "Прошивка: ${FIRMWARE^^}, узлы: ${!NODES[*]}"
 
-  rm -rf "$cfg_root"
-  mkdir -p "$cfg_root/conf"
-  cp "$config_xml" "$cfg_root/conf/config.xml"
+# ── базовый образ ─────────────────────────────────────────────────────────────
 
-  xorriso -as mkisofs -V OPNSENSE_CONFIG -o "$iso" "$cfg_root" \
-    > /dev/null 2>&1
+if [[ "$REUSE_BASE" == "true" && -f "$BASE_IMAGE" ]]; then
+  step "Базовый образ взят из прошлой сборки: $BASE_IMAGE"
+  log "PLUGINS, UPDATE, ISO и SWAP_SIZE к нему не применяются"
+else
+  ISO="${ISO:-$(find_iso)}"
+  [[ -f "$ISO" ]] || die "ISO не найден: $ISO"
+  ISO=$(realpath "$ISO")
+  CHECKSUM=none
+  if [[ -n "${ISO_SHA256:-}" ]]; then
+    CHECKSUM="sha256:$ISO_SHA256"
+  else
+    log "ВНИМАНИЕ: ISO_SHA256 не задан, целостность ISO не проверяется"
+  fi
 
-  log "ISO готов: $iso"
-}
+  step "Базовый образ из $(basename "$ISO")"
+  rm -rf "$BASE_DIR"
+  mkdir -p "$WORK/output"
+  run_packer -only='base.*' "${COMMON_VARS[@]}" \
+    -var "iso=$ISO" -var "iso_checksum=$CHECKSUM" \
+    -var "swap_size=$SWAP_SIZE" -var "update=$UPDATE" -var "plugins=$PLUGINS_HCL" \
+    -var "output_directory=$BASE_DIR"
+fi
 
-run_uefi() {
-  build_config_iso
-  clean_output opnsense-uefi.pkr.hcl
-  step "Запуск UEFI-сборки"
-  run_packer opnsense-uefi.pkr.hcl
-}
+# ── образы узлов ──────────────────────────────────────────────────────────────
 
-# ── main ──────────────────────────────────────────────────────────────────────
-
-log "Прошивка: ${FIRMWARE^^}"
-
-case "$FIRMWARE" in
-  bios) run_bios ;;
-  uefi) run_uefi ;;
-esac
+for name in "${!NODES[@]}"; do
+  step "Образ $name из ${NODES[$name]}"
+  tmp="$WORK/output/.build-$name"
+  rm -rf "$tmp"
+  run_packer -only='node.*' "${COMMON_VARS[@]}" \
+    -var "base_image=$BASE_IMAGE" -var "config_xml=$(realpath "${NODES[$name]}")" \
+    -var "output_directory=$tmp"
+  mv -f "$tmp/opnsense.qcow2" "$WORK/output/$name.qcow2"
+  rm -rf "$tmp"
+  log "Готово: output/$name.qcow2"
+done

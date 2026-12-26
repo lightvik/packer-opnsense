@@ -1,5 +1,7 @@
 output/
-config.xml
+# конфигурации содержат секреты
+*.xml
+!packer/scripts/bootstrap-config.xml
 *.iso
 packer_cache/
 crash.log
