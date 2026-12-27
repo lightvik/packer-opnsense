@@ -1,0 +1,5 @@
+.git
+output
+*.iso
+*.xml
+!packer/scripts/bootstrap-config.xml

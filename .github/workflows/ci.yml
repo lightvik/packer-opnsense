@@ -26,7 +26,16 @@ jobs:
         uses: hashicorp/setup-packer@v3
 
       - name: Lint HCL
-        run: packer fmt -check .
+        run: packer fmt -check packer
+
+      - name: Validate template
+        run: |
+          packer init packer
+          packer validate -var firmware=uefi -var output_directory=/tmp/out \
+            -var iso=/etc/hostname -var base_image=/etc/hostname packer
+
+      - name: Lint shell scripts
+        run: shellcheck entrypoint.sh packer/scripts/*.sh
 
   publish:
     if: github.ref_type == 'tag'
