@@ -36,6 +36,10 @@ run mount
 run opnsense-install
 run bootconfig
 
+# Установщик пишет имя диска (vtbd0), а у ВМ с VirtIO SCSI он называется da0, и swap не подключится.
+# Метка раздела одинакова на любом диске.
+sed -i '' -E 's#^/dev/vtbd0p[0-9]+([[:space:]]+none[[:space:]]+swap)#/dev/gpt/swap0\1#' "${BSDINSTALL_CHROOT}/etc/fstab"
+
 step "Временная конфигурация"
 install -m 0640 /tmp/bootstrap-config.xml "${BSDINSTALL_CHROOT}/conf/config.xml"
 rm -rf "${BSDINSTALL_CHROOT}/conf/backup" "${BSDINSTALL_CHROOT}/conf/sshd"
