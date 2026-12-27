@@ -34,7 +34,7 @@ source "qemu" "opnsense" {
   headless         = true
   vnc_bind_address = "127.0.0.1"
   vnc_port_min     = 59591
-  vnc_port_max     = 59591
+  vnc_port_max     = 59690
 
   output_directory         = var.output_directory
   vm_name                  = "opnsense.qcow2"

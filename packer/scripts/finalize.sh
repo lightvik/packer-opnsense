@@ -15,11 +15,20 @@ rm -f /tmp/config.xml /tmp/config.cache
 /usr/local/opnsense/mvc/script/run_migrations.php
 
 step "Проверка моделями OPNsense"
-# Имена вида __lan_network OPNsense создаёт сама, и сама же считает недопустимыми.
-# Такие сообщения есть у любой конфигурации с алиасами.
+# configd помнит списки шлюзов и устройств до минуты, а они ещё от временной конфигурации
+service configd restart
+# Есть сообщения, которые не говорят об ошибке в конфигурации пользователя:
+# - алиасы __<интерфейс>_network и группы openvpn, enc0, wireguard OPNsense создаёт сама,
+#   и сама же считает недопустимыми;
+# - сетевых карт целевого хоста на машине сборки нет, поэтому VLAN, LAGG и Wi-Fi ссылаются
+#   на незнакомые ей устройства. Эти сообщения показываем, но сборку не останавливаем.
+BUILTIN='^OPNsense\\Firewall\\(Alias\.aliases\.alias\.__[a-zA-Z0-9_]+_network\.name|Group\.ifgroupentry\.(openvpn|enc0|wireguard)\.[a-z]+) => '
+HARDWARE='^OPNsense\\Interfaces\\(Vlan\.vlan\.[^ ]+\.if => Option \[.*\] not in list|Lagg\.lagg\.[^ ]+\.(members|primary_member) => |Wlan\.clone\.[^ ]+\.if => )'
 /usr/local/opnsense/mvc/script/run_validations.php > /tmp/validations.all
-grep -vE '^OPNsense\\Firewall\\Alias\.aliases\.alias\.__[a-z0-9_]+_network\.name => ' \
-	/tmp/validations.all > /tmp/validations.log || true
+if grep -E "${HARDWARE}" /tmp/validations.all; then
+	echo "Проверьте имена устройств выше: на машине сборки таких нет"
+fi
+grep -vE -e "${BUILTIN}" -e "${HARDWARE}" /tmp/validations.all > /tmp/validations.log || true
 if [ -s /tmp/validations.log ]; then
 	cat /tmp/validations.log
 	echo "Конфигурация не прошла проверку" >&2
@@ -30,6 +39,11 @@ fi
 for plugin in $(pkg query %n | grep '^os-'); do
 	/usr/local/opnsense/scripts/firmware/register.php install "${plugin}"
 done
+
+step "Настройки загрузчика и консоли"
+# loader.conf и ttys создаются из конфигурации, но действуют со следующей загрузки.
+# Без этого первая загрузка шла бы с настройками временной конфигурации.
+/usr/local/sbin/pluginctl -s login restart
 
 step "Очистка"
 pkg clean -ayq

@@ -27,6 +27,8 @@
     <webgui>
       <protocol>https</protocol>
     </webgui>
+    <!-- видеоконсоль UEFI -->
+    <usevirtualterminal>1</usevirtualterminal>
     <ssh>
       <enabled>enabled</enabled>
       <group>admins</group>
