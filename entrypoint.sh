@@ -46,7 +46,7 @@ find_iso() {
 plugins_hcl() {
   local list="" plugin
   for plugin in $PLUGINS; do
-    [[ "$plugin" =~ ^os-[a-z0-9-]+$ ]] || die "Недопустимое имя плагина: $plugin"
+    [[ "$plugin" =~ ^os-[a-z0-9_-]+$ ]] || die "Недопустимое имя плагина: $plugin"
     list+="\"$plugin\","
   done
   echo "[${list%,}]"
