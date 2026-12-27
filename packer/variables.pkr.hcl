@@ -24,7 +24,7 @@ variable "iso_checksum" {
 
 variable "disk_size" {
   type        = string
-  default     = "40G"
+  default     = "31G"
   description = "Размер виртуального диска"
 }
 

@@ -19,7 +19,7 @@ usage() {
   UPDATE       true (по умолчанию) или false: обновить OPNsense во время сборки
   ISO          установочный ISO (по умолчанию самый новый OPNsense-*-dvd-amd64.iso)
   ISO_SHA256   контрольная сумма ISO
-  DISK_SIZE    размер диска, по умолчанию 40G
+  DISK_SIZE    размер диска, по умолчанию 31G
   SWAP_SIZE    раздел подкачки, по умолчанию 8g
   REUSE_BASE   true: взять готовый базовый образ из прошлой сборки
 EOF
@@ -61,7 +61,7 @@ shift
 
 PLUGINS="${PLUGINS:-}"
 UPDATE="${UPDATE:-true}"
-DISK_SIZE="${DISK_SIZE:-40G}"
+DISK_SIZE="${DISK_SIZE:-31G}"
 SWAP_SIZE="${SWAP_SIZE:-8g}"
 REUSE_BASE="${REUSE_BASE:-false}"
 
