@@ -115,7 +115,8 @@ build {
   }
 
   provisioner "shell" {
-    execute_command = local.execute_command
-    script          = "${path.root}/scripts/finalize.sh"
+    execute_command  = local.execute_command
+    script           = "${path.root}/scripts/finalize.sh"
+    environment_vars = ["IMAGE_PLUGINS=${join(" ", var.plugins)}"]
   }
 }

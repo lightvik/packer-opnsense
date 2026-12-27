@@ -7,6 +7,16 @@ step() { echo "==> $*"; }
 
 xmllint --noout /tmp/config.xml || { echo "config.xml повреждён" >&2; exit 1; }
 
+# раздел плагина, которого нет в образе, OPNsense молча пропустит, и проверка моделями его не увидит
+missing=""
+for plugin in ${IMAGE_PLUGINS}; do
+	pkg info -e "${plugin}" || missing="${missing} ${plugin}"
+done
+if [ -n "${missing}" ]; then
+	echo "В базовом образе нет плагинов:${missing}. Соберите его заново, без REUSE_BASE" >&2
+	exit 1
+fi
+
 step "Конфигурация"
 install -m 0640 /tmp/config.xml /conf/config.xml
 rm -f /tmp/config.xml /tmp/config.cache

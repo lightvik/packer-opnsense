@@ -15,7 +15,7 @@ usage() {
 Без списка файлов config.xml превращается в output/opnsense.qcow2.
 
 Переменные окружения:
-  PLUGINS      плагины через пробел, например "os-qemu-guest-agent os-bind"
+  PLUGINS      плагины сверх списка из config.xml, через пробел
   UPDATE       true (по умолчанию) или false: обновить OPNsense во время сборки
   ISO          установочный ISO (по умолчанию самый новый OPNsense-*-dvd-amd64.iso)
   ISO_SHA256   контрольная сумма ISO
@@ -43,6 +43,12 @@ find_iso() {
   echo "$found"
 }
 
+# Список плагинов, который хранит сама OPNsense: <system><firmware><plugins>os-bind,os-chrony</plugins>
+config_plugins() {
+  xmllint --xpath 'string(/opnsense/system/firmware/plugins)' "$1" 2>/dev/null | tr ',' ' ' \
+    || die "Не удалось прочитать $1"
+}
+
 plugins_hcl() {
   local list="" plugin
   for plugin in $PLUGINS; do
@@ -66,7 +72,6 @@ SWAP_SIZE="${SWAP_SIZE:-8g}"
 REUSE_BASE="${REUSE_BASE:-false}"
 
 [[ "$UPDATE" == "true" || "$UPDATE" == "false" ]] || die "UPDATE: допустимо true или false"
-[[ -z "$PLUGINS" || "$UPDATE" == "true" ]] || die "PLUGINS требует UPDATE=true: OPNsense ставит плагины только на последнюю версию"
 
 # Все входные данные проверяем до сборки, она долгая
 declare -A NODES=()
@@ -82,6 +87,12 @@ for config in "$@"; do
   NODES[$name]="$config"
 done
 
+# Узлы собираются из одного базового образа, поэтому плагины в нём общие
+for name in "${!NODES[@]}"; do
+  PLUGINS+=" $(config_plugins "${NODES[$name]}")"
+done
+PLUGINS=$(tr -s ' ' '\n' <<< "$PLUGINS" | sed '/^$/d' | sort -u | paste -sd ' ')
+
 WORK="$PWD"
 BASE_DIR="$WORK/output/base-$FIRMWARE"
 BASE_IMAGE="$BASE_DIR/opnsense.qcow2"
@@ -90,13 +101,16 @@ PLUGINS_HCL=$(plugins_hcl)
 COMMON_VARS=(-var "firmware=$FIRMWARE" -var "disk_size=$DISK_SIZE")
 
 log "Прошивка: ${FIRMWARE^^}, узлы: ${!NODES[*]}"
+log "Плагины: ${PLUGINS:-нет}"
 
 # ── базовый образ ─────────────────────────────────────────────────────────────
 
 if [[ "$REUSE_BASE" == "true" && -f "$BASE_IMAGE" ]]; then
   step "Базовый образ взят из прошлой сборки: $BASE_IMAGE"
-  log "PLUGINS, UPDATE, ISO и SWAP_SIZE к нему не применяются"
+  log "UPDATE, ISO и SWAP_SIZE к нему не применяются"
 else
+  [[ -z "$PLUGINS" || "$UPDATE" == "true" ]] \
+    || die "Плагины ($PLUGINS) требуют UPDATE=true: OPNsense ставит их только на последнюю версию"
   ISO="${ISO:-$(find_iso)}"
   [[ -f "$ISO" ]] || die "ISO не найден: $ISO"
   ISO=$(realpath "$ISO")
@@ -124,6 +138,7 @@ for name in "${!NODES[@]}"; do
   rm -rf "$tmp"
   run_packer -only='node.*' "${COMMON_VARS[@]}" \
     -var "base_image=$BASE_IMAGE" -var "config_xml=$(realpath "${NODES[$name]}")" \
+    -var "plugins=$PLUGINS_HCL" \
     -var "output_directory=$tmp"
   mv -f "$tmp/opnsense.qcow2" "$WORK/output/$name.qcow2"
   rm -rf "$tmp"

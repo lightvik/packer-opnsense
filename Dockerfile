@@ -7,6 +7,7 @@ RUN microdnf install -y \
     curl \
     unzip \
     findutils \
+    libxml2 \
     procps-ng \
     qemu-kvm \
     qemu-img \
